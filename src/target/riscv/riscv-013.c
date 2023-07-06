@@ -832,7 +832,11 @@ static riscv_reg_t abstract_data_get_from_batch(struct riscv_batch *batch,
 	riscv_reg_t value = 0;
 	for (unsigned int i = 0; i < size_in_words; ++i) {
 		const uint32_t v = riscv_batch_get_dmi_read_data(batch, i);
-		value |= ((riscv_reg_t)v) << (i * 32);
+		if (size_in_words == 2)
+			// Thunderbird: DM_DATA + 1 = lower 32 bits, DM_DATA = upper 32 bits
+			value |= ((riscv_reg_t)v) << ((1 - i) * 32);
+		else
+			value |= ((riscv_reg_t)v) << (i * 32);
 	}
 	return value;
 }
