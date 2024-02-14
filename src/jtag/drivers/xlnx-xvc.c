@@ -531,7 +531,7 @@ static int xlnx_pcie_xvc_init(void)
 		 xlnx_pcie_xvc->device);
 	/* Parse the PCIe extended capability list and try to find
 	 * vendor specific header */
-	xlnx_pcie_xvc->offset = PCIE_EXT_CAP_LST;
+	xlnx_pcie_xvc->offset = 0x400; //PCIE_EXT_CAP_LST;
 	while (xlnx_pcie_xvc->offset <= PCI_CFG_SPACE_EXP_SIZE - sizeof(cap) &&
 		   xlnx_pcie_xvc->offset >= PCIE_EXT_CAP_LST) {
 		err = xlnx_pcie_xvc_read_reg(XLNX_PCIE_XVC_EXT_CAP, &cap);
