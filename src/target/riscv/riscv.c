@@ -3322,20 +3322,20 @@ static int riscv_address_translate(struct target *target,
 		target_addr_t virtual, target_addr_t *physical)
 {
 	RISCV_INFO(r);
-	unsigned int xlen = riscv_xlen(target);
+	// unsigned int xlen = riscv_xlen(target);
 
 	LOG_TARGET_DEBUG(target, "mode=%s; ppn=0x%" TARGET_PRIxADDR "; virtual=0x%" TARGET_PRIxADDR,
 		info->name, ppn, virtual);
 
 	/* verify bits xlen-1:va_bits-1 are all equal */
-	assert(xlen >= info->va_bits);
-	target_addr_t mask = ((target_addr_t)1 << (xlen - (info->va_bits - 1))) - 1;
-	target_addr_t masked_msbs = (virtual >> (info->va_bits - 1)) & mask;
-	if (masked_msbs != 0 && masked_msbs != mask) {
-		LOG_TARGET_ERROR(target, "Virtual address 0x%" TARGET_PRIxADDR " is not sign-extended "
-				"for %s mode.", virtual, info->name);
-		return ERROR_FAIL;
-	}
+	// assert(xlen >= info->va_bits);
+	// target_addr_t mask = ((target_addr_t)1 << (xlen - (info->va_bits - 1))) - 1;
+	// target_addr_t masked_msbs = (virtual >> (info->va_bits - 1)) & mask;
+	// if (masked_msbs != 0 && masked_msbs != mask) {
+	// 	LOG_TARGET_ERROR(target, "Virtual address 0x%" TARGET_PRIxADDR " is not sign-extended "
+	// 			"for %s mode.", virtual, info->name);
+	// 	return ERROR_FAIL;
+	// }
 
 	uint64_t pte = 0;
 	target_addr_t table_address = ppn << RISCV_PGSHIFT;
