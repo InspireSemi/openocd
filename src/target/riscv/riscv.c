@@ -3545,6 +3545,10 @@ static int riscv_virt2phys(struct target *target, target_addr_t virtual, target_
 		return ERROR_OK;
 	}
 
+	int bit = (virtual >> 55) & 1;
+	if (bit)
+		virtual |= ((uint64_t)0xFF << 56);
+
 	if (riscv_priv_mode_is_guest(mode))
 		return riscv_virt2phys_v(target, virtual, physical);
 
@@ -3580,10 +3584,13 @@ static int riscv_virt2phys(struct target *target, target_addr_t virtual, target_
 		return ERROR_FAIL;
 	}
 
-	return riscv_address_translate(target,
+	int result = riscv_address_translate(target,
 			satp_info, get_field(satp_value, RISCV_SATP_PPN(xlen)),
 			NULL, 0,
 			virtual, physical);
+	if (result == ERROR_OK)
+		LOG_WARNING("After Virt Extended 0x%" TARGET_PRIxADDR " -> 0x%" TARGET_PRIxADDR, virtual, *physical);
+	return result;
 }
 
 static int check_virt_memory_access(struct target *target, target_addr_t address,
