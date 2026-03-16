@@ -1884,8 +1884,7 @@ static int wait_for_idle_if_needed(struct target *target)
 }
 
 #define RELEASE_HART2
-//#define SRAM_READ
-//#define HART_HALT
+
 
 extern char *param_file;
 void halt_dump(struct target *target, uint32_t hart_core_reg );
@@ -1950,6 +1949,11 @@ static int reset_dm(struct target *target)
 
 	// OpenOCD ends here and InspireSemi Hack starts
 
+//#define UART1_TEST
+//#define MASKED_ROM_READ
+#define SRAM_READ
+#define GPIO13_SET
+	
 	// Read from masked rom?
 	#define MASKEDROM_UPPER 0x27fe40
 	#define MASKEDROM_LWR 0x00040000
@@ -1995,6 +1999,10 @@ static int reset_dm(struct target *target)
 	#define MARCHID					0xF12
 	#define THUNDERBIRD_CORE_SW_IRQ_OFFSET                   0x4000UL    // Software Interrupt Register
 	#define GPIO_PULL_EN_OFFSET		0x3C
+	#define GPIO_OUTPUT_EN_OFFSET    0x30
+	#define GPIO_INPUT_EN_OFFSET     0x2C
+	#define GPIO_WR_OFFSET           0x00
+	#define GPIO_RD_OFFSET           0x04
 	#define QSPI_REGBASE 0x00070002000
 	#define QSPICTRLR_SRAM_PART_CONFIG_REF 0x18
 	#define QSPI_DATA				0xC0
@@ -2061,7 +2069,6 @@ static int reset_dm(struct target *target)
 	LOG_TARGET_DEBUG(target, "maskrom_data2 %x", sbdata);
 	dm_read(target, &sbdata, DM_SBDATA0);
 	LOG_TARGET_DEBUG(target, "maskrom_data3 %x", sbdata);
-	while(1);
 #endif
 
 #ifdef SRAM_READ
@@ -2097,13 +2104,13 @@ static int reset_dm(struct target *target)
 
 #ifdef UART1_TEST
 
-	uint32_t temp;
+	uint32_t temp2;
 
 	SBACCESS_8_READADDR;
 	dm_write(target, DM_SBADDRESS0, (THUNDERBIRD_NWUART1 | UART_REG_LCR));
 	sbdata = 0;
 	dm_read(target, &sbdata, DM_SBDATA0);
-	temp = sbdata;
+	temp2 = sbdata;
 	LOG_TARGET_DEBUG(target, "uart_lcr %x", sbdata);
 	// look at dlab 
 	sbdata |= SERIAL_LCR_DLAB;
@@ -2122,7 +2129,7 @@ static int reset_dm(struct target *target)
 	dm_read(target, &sbdata, DM_SBDATA0);
 	LOG_TARGET_DEBUG(target, "uart_dlm %x", sbdata);
 	dm_write(target, DM_SBADDRESS0, (THUNDERBIRD_NWUART1 | UART_REG_LCR));
-	dm_write(target, DM_SBDATA0, temp );
+	dm_write(target, DM_SBDATA0, temp2);
 
 	// Clear out and reset fifos
 	dm_write(target, DM_SBADDRESS0, (THUNDERBIRD_NWUART1 | UART_REG_FCR));
@@ -2138,7 +2145,6 @@ static int reset_dm(struct target *target)
 	sbdata = 0;
 	dm_write(target, DM_SBDATA0, 0x41);
 	LOG_TARGET_DEBUG(target, "wrote A to console");
-	while(1);
 #endif
 
 
@@ -2181,10 +2187,10 @@ static int reset_dm(struct target *target)
 	dm_write(target, DM_SBADDRESS0, (GPIO1_ADDR_LWR | GPIO_PULL_EN_OFFSET));
 
 	dm_read(target, &sbdata, DM_SBDATA0);
-	LOG_TARGET_DEBUG(target, "gpio1_pull_en %x", sbdata);
+	//LOG_TARGET_DEBUG(target, "gpio1_pull_en %x", sbdata);
 
 	dm_read(target, &sbaccess_reg, DM_SBCS);
-	LOG_TARGET_DEBUG(target, "sbaccess_reg1 %x", sbaccess_reg);
+	LOG_TARGET_DEBUG(target, "gpio1_pull_en %x", sbaccess_reg);
 #endif
 
 #ifdef NWUART0_READ
@@ -2208,6 +2214,38 @@ static int reset_dm(struct target *target)
 	LOG_TARGET_DEBUG(target, "sbaccess_reg1 %x", sbaccess_reg);
 #endif
 	
+#ifdef GPIO13_SET
+
+	SBACCESS_32;
+	dm_write(target, DM_SBADDRESS1, GPIO1_ADDR_UPPER);
+	dm_write(target, DM_SBADDRESS0, (GPIO1_ADDR_LWR | GPIO_OUTPUT_EN_OFFSET));
+	dm_read(target, &sbdata, DM_SBDATA0);
+	sbdata &= (1U << 13);
+	LOG_TARGET_DEBUG(target, "gpio1_output_en %x", sbdata);
+	dm_write(target, DM_SBDATA0, sbdata);
+
+	SBACCESS_32;
+	dm_write(target, DM_SBADDRESS1, GPIO1_ADDR_UPPER);
+	dm_write(target, DM_SBADDRESS0, (GPIO1_ADDR_LWR | GPIO_INPUT_EN_OFFSET));
+	dm_read(target, &sbdata, DM_SBDATA0);
+	sbdata &= ~(1U << 13);
+	LOG_TARGET_DEBUG(target, "gpio1_input_en %x", sbdata);
+	dm_write(target, DM_SBDATA0, sbdata);
+
+	SBACCESS_32;
+	dm_write(target, DM_SBADDRESS1, GPIO1_ADDR_UPPER);
+	dm_write(target, DM_SBADDRESS0, (GPIO1_ADDR_LWR | GPIO_WR_OFFSET));
+	dm_read(target, &sbdata, DM_SBDATA0);
+	sbdata |= (1U << 13);
+	LOG_TARGET_DEBUG(target, "gpio1_output %x", sbdata);
+	dm_write(target, DM_SBDATA0, sbdata);
+	
+	while(1);
+#endif
+
+
+
+
 // Static const variables for bit masks (with different names)
 static const uint32_t THUNDERBIRD_CORE_CLKRST_CTRL_CLK_ENABLE_BIT_0_CONST = THUNDERBIRD_CORE_CLKRST_CTRL_CLK_ENABLE_BIT_0;
 static const uint32_t THUNDERBIRD_CORE_CLKRST_CTRL_RESET_STROBE_BIT_1_CONST = THUNDERBIRD_CORE_CLKRST_CTRL_RESET_STROBE_BIT_1;
