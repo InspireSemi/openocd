@@ -1907,10 +1907,12 @@ static int reset_dm(struct target *target)
 	uint32_t dmcontrol;
 	int result ;
 
+	// Make sure the Hart's DM is not active before we reset it. If it is, we need to reset it first.
 	result = dm_read(target, &dmcontrol, DM_DMCONTROL);
 	if (result != ERROR_OK)
 		return result;
-
+		
+	// Reset DM.
 	if (get_field32(dmcontrol, DM_DMCONTROL_DMACTIVE)) {
 		/* `dmcontrol.hartsel` is not changed. */
 		dmcontrol = (dmcontrol & DM_DMCONTROL_HARTSELLO) |
@@ -1952,8 +1954,8 @@ static int reset_dm(struct target *target)
 	#define MASKEDROM_LWR 0x00040000
 	#define MSKROM_MAIN	0x000417E4
 	#define THUNDERBIRD_CORE_REGISTER_BASE_ADDRESS_0         0x0000000020000000UL
-	#define THUNDERBIRD_CORE_REGISTER_BASE_ADDRESS_1         0x0000000024000000UL
-	#define THUNDERBIRD_CORE_REGISTER_BASE_ADDRESS_2         0x0000000028000000UL
+	#define THUNDERBIRD_CORE_REGISTER_BASE_ADDRESS_1         0x0000000024000000UL // cr2464 change: 0x0...22000000UL
+	#define THUNDERBIRD_CORE_REGISTER_BASE_ADDRESS_2         0x0000000028000000UL // cr2464 change: 0x0...24000000UL
 
 	#define THUNDERBIRD_CORE_SRAM_BASE_ADDRESS_0             0x0000000000000000UL
 	#define THUNDERBIRD_CORE_SRAM_BASE_ADDRESS_1             0x0000000004000000UL
@@ -1968,6 +1970,25 @@ static int reset_dm(struct target *target)
 	#define THUNDERBIRD_CORE_MTIMECMP_OFFSET                 0x8000UL    // mtimecmp Register offset
 	#define THUNDERBIRD_GP_REG_OFFSET					     0x7500
 	#define THUNDERBIRD_CORE_REGISTER_OFFSET                 0x10000UL   // 64 KB per core
+
+	#define THUNDERBIRD_HSION0_CSR_BASE					 0xdff00000000 // CSR HSIO NL/N0
+	#define THUNDERBIRD_HSION0_PHY_BASE					 0xdff40000000 // PHY HSIO NL/N0
+	#define THUNDERBIRD_HSION1_CSR_BASE					 0x20dff00000000 // CSR HSIO NML/N1
+	#define THUNDERBIRD_HSION1_PHY_BASE					 0x20dff40000000 // PHY HSIO NML/N1
+	#define THUNDERBIRD_HSION2_CSR_BASE					 0x40dff00000000 // CSR HSIO NMR/N2
+	#define THUNDERBIRD_HSION2_PHY_BASE					 0x40dff40000000 // PHY HSIO NMR/N2
+	#define THUNDERBIRD_HSION3_CSR_BASE					 0x60dff00000000 // CSR HSIO NR/N3
+	#define THUNDERBIRD_HSION3_PHY_BASE					 0x60dff40000000 // PHY HSIO NR/N3
+
+	#define THUNDERBIRD_HSIOS0_CSR_BASE					 0x100dff40000000 // CSR HSIO SL/S0
+	#define THUNDERBIRD_HSIOS0_PHY_BASE					 0x100dff00000000 // PHY HSIO SL/S0
+	#define THUNDERBIRD_HSIOS1_CSR_BASE					 0x120dff40000000 // CSR HSIO SML/S1
+	#define THUNDERBIRD_HSIOS1_PHY_BASE					 0x120dff00000000 // PHY HSIO SML/S1
+	#define THUNDERBIRD_HSIOS2_CSR_BASE					 0x140dff40000000 // CSR HSIO SMR/S2
+	#define THUNDERBIRD_HSIOS2_PHY_BASE					 0x140dff00000000 // PHY HSIO SMR/S2
+	#define THUNDERBIRD_HSIOS3_CSR_BASE					 0x160dff40000000 // CSR HSIO SR/S3
+	#define THUNDERBIRD_HSIOS3_PHY_BASE					 0x160dff00000000 // PHY HSIO SR/S3
+
 	#define THUNDERBIRD_NWUART1							     0x00000070010100
 	#define THUNDERBIRD_NWUART0 							 0x00000070010000
 	#define UART_REG_LCR  0x03
@@ -2043,9 +2064,22 @@ static int reset_dm(struct target *target)
 	uint32_t sbaccess_reg;
 	uint32_t sbdata = 0;
 
-//#define SRAM_READ
-//#define HART_HALT
+// this is exactly where we need to halt hart0 to be able to mimic what we have been doing for A0
+// set the haltreq bit to 1 in dmcontrol reg. Per RISCV debug documentation, "writing 1 sets halt request bit for all currently selected harts. Any selected running harts will halt whenever this bit is set."
+// An alternative solution to this could have also been setting the setresethaltreq bit as well, but this required checking that hasresethaltreq is 1 within dmstatus register, which was an additional step. This is more simple.
+dmcontrol = dmcontrol | DM_DMCONTROL_HALTREQ; 
+dm_write(target, DM_DMCONTROL, dmcontrol);
+
+// TODO: rewrite all test cases necessary to match the 2-hart per DM access structure for B0E
 #define UART1_TEST
+// #define NEXTDM
+
+// TODO: R/W access to N0 HSIO (PCIe and Ethernet)
+#ifdef N0_HSIO_WR
+// North Left (North 0) HSIO Write/Read Test
+// access CSR -> check if target/hsio is ready (should not be busy already I would imagine since we just reset DM)
+
+#endif
 
 #ifdef MASKED_ROM_READ
 	dm_read(target, &sbaccess_reg, DM_SBCS);
@@ -2101,7 +2135,7 @@ static int reset_dm(struct target *target)
 
 	uint32_t temp2;
 
-	SBACCESS_8_READADDR;
+	SBACCESS_8_READADDR; // sbaccess_reg = 0x100000ULL | (0 << 0x11ULL); dm_write(target, 0x38, sbaccess_reg);
 	dm_write(target, DM_SBADDRESS0, (THUNDERBIRD_NWUART1 | UART_REG_LCR));
 	sbdata = 0;
 	dm_read(target, &sbdata, DM_SBDATA0);
@@ -2109,37 +2143,39 @@ static int reset_dm(struct target *target)
 	LOG_TARGET_DEBUG(target, "uart_lcr %x", sbdata);
 	// look at dlab 
 	sbdata |= SERIAL_LCR_DLAB;
-	dm_write(target, DM_SBDATA0, sbdata);
-	dm_write(target, DM_SBADDRESS0, (THUNDERBIRD_NWUART1 | UART_REG_DLL));
-	dm_read(target, &sbdata, DM_SBDATA0);
+	dm_write(target, DM_SBDATA0, sbdata); // sets DLAB bit to 1 so we can set baud rate with writes to DLL and DLM below
+	// a good side note: bigger divisor = slower baud rate (slower changes in signals per second on the peripheral)
+	dm_write(target, DM_SBADDRESS0, (THUNDERBIRD_NWUART1 | UART_REG_DLL)); // access DLL reg
+	dm_read(target, &sbdata, DM_SBDATA0); // read what is in DLL reg (lower bits of divisor latch) and log it below
 	LOG_TARGET_DEBUG(target, "uart_dll1 %x", sbdata);
 	
-	dm_write(target, DM_SBDATA0, UART_DIV );
+	dm_write(target, DM_SBDATA0, UART_DIV ); // load up divider for uart (assume this is a design choice) actually setting baud rate now?
 	
-	dm_write(target, DM_SBADDRESS0, (THUNDERBIRD_NWUART1 | UART_REG_DLL));
-	dm_read(target, &sbdata, DM_SBDATA0);
+	dm_write(target, DM_SBADDRESS0, (THUNDERBIRD_NWUART1 | UART_REG_DLL)); // access DLL reg again
+	dm_read(target, &sbdata, DM_SBDATA0); // read and confirm this divider for uart
 	LOG_TARGET_DEBUG(target, "uart_dll2 %x", sbdata);
 
-	dm_write(target, DM_SBADDRESS0, (THUNDERBIRD_NWUART1 | UART_REG_DLM));
-	dm_read(target, &sbdata, DM_SBDATA0);
-	LOG_TARGET_DEBUG(target, "uart_dlm %x", sbdata);
-	dm_write(target, DM_SBADDRESS0, (THUNDERBIRD_NWUART1 | UART_REG_LCR));
-	dm_write(target, DM_SBDATA0, temp2 );
+	dm_write(target, DM_SBADDRESS0, (THUNDERBIRD_NWUART1 | UART_REG_DLM)); // access DLM reg
+	dm_read(target, &sbdata, DM_SBDATA0); // read and log whats in DLM reg already
+	LOG_TARGET_DEBUG(target, "uart_dlm %x", sbdata); 
+	dm_write(target, DM_SBADDRESS0, (THUNDERBIRD_NWUART1 | UART_REG_LCR)); // accessing line control reg again
+	dm_write(target, DM_SBDATA0, temp2 ); // reset the LCR back
 
 	// Clear out and reset fifos
-	dm_write(target, DM_SBADDRESS0, (THUNDERBIRD_NWUART1 | UART_REG_FCR));
+	// making sure they are completely clear before we write the char A in a sec
+	dm_write(target, DM_SBADDRESS0, (THUNDERBIRD_NWUART1 | UART_REG_FCR)); // access FCR reg (fifo control reg, sets up uart's FIFOs)
 	dm_write(target, DM_SBDATA0, (SERIAL_FCR_ENABLE | SERIAL_FCR_RCVR_RESET | SERIAL_FCR_TXMT_RESET ) );
 
 
-	dm_write(target, DM_SBADDRESS0, (THUNDERBIRD_NWUART1 | UART_REG_LSR));
+	dm_write(target, DM_SBADDRESS0, (THUNDERBIRD_NWUART1 | UART_REG_LSR)); // access LSR reg (line status reg, reports UART's status)
 	sbdata = 0;
 	dm_read(target, &sbdata, DM_SBDATA0);
 	LOG_TARGET_DEBUG(target, "uart_lsr %x", sbdata);
 
-	dm_write(target, DM_SBADDRESS0, (THUNDERBIRD_NWUART1 | UART_REG_THR));
+	dm_write(target, DM_SBADDRESS0, (THUNDERBIRD_NWUART1 | UART_REG_THR)); // access THR reg (transmitter holding reg, where we will write a character to send)
 	sbdata = 0;
 	dm_write(target, DM_SBDATA0, 0x41);
-	LOG_TARGET_DEBUG(target, "wrote A to console");
+	LOG_TARGET_DEBUG(target, "wrote A to console"); // since uart1 is the console, we wrote it there
 	while(1);
 	
 #endif
@@ -2331,7 +2367,8 @@ static const uint32_t THUNDERBIRD_CORE_CLKRST_CTRL_SRAM_RESET_BIT_3_CONST = THUN
 	sbdata = COLD_RESET1_RELEASE;
 	dm_write(target, DM_SBDATA1, 0x00);
 	dm_write(target, DM_SBDATA0, sbdata);
-	volatile int x;
+	volatile int x; // Intention was to add a delay so that first reset can 
+					// fully settle (the 2 dm_writes in the prev two lines) before doing the second one
 	for (x=0; x<0x100; x++);
 	sbdata = COLD_RESET2_RELEASE;
 	dm_write(target, DM_SBDATA1, 0x00);
@@ -2899,20 +2936,6 @@ halt_menu:
 			halt = false;
 		}
 	}
-	// // Uart NW0 dll
-	// SBACCESS_8_READADDR;
-	// dm_write(target, DM_SBADDRESS0, (THUNDERBIRD_NWUART0 | UART_REG_LCR));
-	// sbdata = 0;
-	// dm_read(target, &sbdata, DM_SBDATA0);
-	// //LOG_TARGET_DEBUG(target, "uart_lcr %x", sbdata);
-	// printf("uart_lcr %x\n", sbdata);
-	// // look at dlab 
-	// sbdata |= SERIAL_LCR_DLAB;
-	// dm_write(target, DM_SBDATA0, sbdata);
-	// dm_write(target, DM_SBADDRESS0, (THUNDERBIRD_NWUART0 | UART_REG_DLL));
-	// dm_read(target, &sbdata, DM_SBDATA0);
-	// //LOG_TARGET_DEBUG(target, "uart_dll1 %x", sbdata);
-	// printf("uart_dll1 %x\n", sbdata);
 
 
 	dm->was_reset = true;
