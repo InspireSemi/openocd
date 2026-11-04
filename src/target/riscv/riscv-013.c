@@ -5830,12 +5830,18 @@ static int riscv013_step_or_resume_current_hart(struct target *target,
 	if (step) {
 		LOG_TARGET_ERROR(target,
 			"  trying to recover from a failed single-step, by requesting halt");
-		if (riscv_halt(target) == ERROR_OK)
-			LOG_TARGET_ERROR(target, "  halt completed after failed single-step");
-		else
-			LOG_TARGET_ERROR(target, "  could not halt, something is wrong with the taget");
-		// TODO: returning ERROR_OK is questionable, this code needs to be revised
-		return ERROR_OK;
+		/* The cached HALTED state predates the resume request.  Use the
+		 * fresh status above so halt_prep does not skip a running hart. */
+		if (get_field(dmstatus, DM_DMSTATUS_ALLRUNNING)) {
+			target->state = TARGET_RUNNING;
+			target->debug_reason = DBG_REASON_NOTHALTED;
+			if (riscv_halt(target) == ERROR_OK)
+				LOG_TARGET_ERROR(target, "  halt completed after failed single-step");
+			else
+				LOG_TARGET_ERROR(target, "  could not halt, something is wrong with the taget");
+		}
+		/* A recovery halt does not establish successful single-step. */
+		return ERROR_FAIL;
 	}
 
 	return ERROR_FAIL;

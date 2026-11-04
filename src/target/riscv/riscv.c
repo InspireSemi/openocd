@@ -6454,7 +6454,8 @@ static int riscv_step_rtos_hart(struct target *target)
 		LOG_TARGET_ERROR(target, "Hart isn't halted before single step!");
 		return ERROR_TARGET_NOT_HALTED;
 	}
-	r->on_step(target);
+	if (r->on_step(target) != ERROR_OK)
+		return ERROR_FAIL;
 	if (r->step_current_hart(target) != ERROR_OK)
 		return ERROR_FAIL;
 	if (target->state != TARGET_HALTED) {
