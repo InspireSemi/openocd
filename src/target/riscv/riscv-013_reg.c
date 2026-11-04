@@ -68,6 +68,14 @@ static int riscv013_reg_set(struct reg *reg, uint8_t *buf)
 		const riscv_reg_t value = buf_get_u64(buf, 0, reg->size);
 		if (riscv_reg_set(target, reg->number, value) != ERROR_OK)
 			return ERROR_FAIL;
+
+		/* PC/privilege writes resolve to DPC/DCSR in riscv_reg_set().
+		 * Its cache update therefore need not fill this alias buffer, which
+		 * the generic "reg NAME VALUE" command prints immediately. Keep
+		 * validity/dirty policy in the lower layer, but return the written
+		 * value through this register's buffer after successful writes.
+		 */
+		buf_set_u64(reg->value, 0, reg->size, value);
 	}
 
 	return ERROR_OK;
