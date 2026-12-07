@@ -1984,7 +1984,7 @@ static int reset_dm(struct target *target)
 	#define UART_DIV				0x36
 	#define GPIO_ALT_FUNCT			0x28
 	#define GPIO0_ADDR 				0x70020000
-	#define GPIO1_ADDR_UPPER		0x0027fe40
+	#define GPIO1_ADDR_UPPER		0x0017fe40
 	#define GPIO1_ADDR_LWR			0x00008000
 	#define HARTID_CSR				0xF14
 	#define DPC						0x7B1
