@@ -1906,6 +1906,9 @@ static int reset_dm(struct target *target)
 	 * prohibited.
 	 */
 	uint32_t dmcontrol;
+	uint32_t dummy_data;
+	/* Thunderbird: dummy read of DMCONTROL before the real access, result ignored. */
+	dm_read(target, &dummy_data, DM_DMCONTROL);
 	int result = dm_read(target, &dmcontrol, DM_DMCONTROL);
 	if (result != ERROR_OK)
 		return result;
