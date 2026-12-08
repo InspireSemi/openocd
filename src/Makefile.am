@@ -34,11 +34,20 @@ if RELEASE
 else
 %C%_libopenocd_la_CPPFLAGS += -DRELSTR=\"`$(top_srcdir)/guess-rev.sh $(top_srcdir)`\"
 %C%_libopenocd_la_CPPFLAGS += -DGITVERSION=\"`cd $(top_srcdir) && git describe`\"
+# Append the current git branch name (if on a branch) to the version string.
+# Branch names cannot contain whitespace, so the output is a single word.
+%C%_libopenocd_la_CPPFLAGS += `cd $(top_srcdir) && b=$$(git symbolic-ref --short -q HEAD 2>/dev/null) && printf -- '-DOPENOCD_GIT_BRANCH="%s"' "$$b"`
 %C%_libopenocd_la_CPPFLAGS += -DPKGBLDDATE=\"`DATE_FMT=+%F-%R; \
 	SOURCE_DATE_EPOCH="$${SOURCE_DATE_EPOCH:-$$(date +%s)}"; \
 	date -u -d "@$$SOURCE_DATE_EPOCH" "$$DATE_FMT" 2>/dev/null || \
 	date -u -r "$$SOURCE_DATE_EPOCH" "$$DATE_FMT" 2>/dev/null || date -u "$$DATE_FMT"`\"
 endif
+
+# Rebuild openocd.c when switching branches so the branch name stays current.
+# The target is named via a variable so it adds a prerequisite to Automake's
+# compile rule instead of overriding it.
+%C%_openocd_branch_obj = %D%/libopenocd_la-openocd.lo
+$(%C%_openocd_branch_obj): $(wildcard $(top_srcdir)/.git/HEAD)
 
 # add default CPPFLAGS
 %C%_libopenocd_la_CPPFLAGS += $(AM_CPPFLAGS) $(CPPFLAGS)
