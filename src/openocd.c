@@ -37,12 +37,19 @@
 #include <strings.h>
 #endif
 
+/* Current git branch name, provided by src/Makefile.am when building from git */
+#ifdef OPENOCD_GIT_BRANCH
+#define VERSION_TAG_STR " " OPENOCD_GIT_BRANCH
+#else
+#define VERSION_TAG_STR ""
+#endif
+
 #ifdef PKGBLDDATE
 #define OPENOCD_VERSION	\
-	"Open On-Chip Debugger " VERSION RELSTR " (" PKGBLDDATE ")"
+	"Open On-Chip Debugger " VERSION RELSTR VERSION_TAG_STR " (" PKGBLDDATE ")"
 #else
 #define OPENOCD_VERSION	\
-	"Open On-Chip Debugger " VERSION RELSTR
+	"Open On-Chip Debugger " VERSION RELSTR VERSION_TAG_STR
 #endif
 
 static const char openocd_startup_tcl[] = {
