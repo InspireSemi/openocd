@@ -1891,6 +1891,7 @@ static int wait_for_idle_if_needed(struct target *target)
 
 extern char *param_file;
 void halt_dump(struct target *target, uint32_t hart_core_reg );
+void end_sim(struct target *target);
 
 static int reset_dm(struct target *target)
 {
@@ -2018,6 +2019,8 @@ static int reset_dm(struct target *target)
 	#define MARCHID					0xF12
 	#define THUNDERBIRD_CORE_SW_IRQ_OFFSET                   0x4000UL    // Software Interrupt Register
 	#define GPIO_PULL_EN_OFFSET		0x3C
+	#define GPIO_OEN_OFFSET			0x30
+	#define GPIO_WRITE_OFFSET		0x00
 	#define QSPI_REGBASE 0x00070002000
 	#define QSPICTRLR_SRAM_PART_CONFIG_REF 0x18
 	#define QSPI_DATA				0xC0
@@ -2035,6 +2038,8 @@ static int reset_dm(struct target *target)
 	#define SBACCESS_64_READADDR	sbaccess_reg = DM_SBCS_SBREADONADDR | (DM_SBCS_SBACCESS_64BIT << DM_SBCS_SBACCESS_OFFSET); \
 									dm_write(target, DM_SBCS, sbaccess_reg);
 	#define SBACCESS_32_READADDR_INC	sbaccess_reg = DM_SBCS_SBAUTOINCREMENT | DM_SBCS_SBREADONADDR | (DM_SBCS_SBACCESS_32BIT << DM_SBCS_SBACCESS_OFFSET); \
+										dm_write(target, DM_SBCS, sbaccess_reg);
+	#define SBACCESS_32_READADDR_READDATA_INC	sbaccess_reg = DM_SBCS_SBAUTOINCREMENT | DM_SBCS_SBREADONADDR | DM_SBCS_SBREADONDATA | (DM_SBCS_SBACCESS_32BIT << DM_SBCS_SBACCESS_OFFSET); \
 										dm_write(target, DM_SBCS, sbaccess_reg);
 	#define SBACCESS_8_READADDR	sbaccess_reg = DM_SBCS_SBREADONADDR | (DM_SBCS_SBACCESS_8BIT << DM_SBCS_SBACCESS_OFFSET); \
 									dm_write(target, DM_SBCS, sbaccess_reg);
@@ -2074,6 +2079,18 @@ static int reset_dm(struct target *target)
 // An alternative solution to this could have also been setting the setresethaltreq bit as well, but this required checking that hasresethaltreq is 1 within dmstatus register, which was an additional step. This is more simple.
 dmcontrol = dmcontrol | DM_DMCONTROL_HALTREQ; 
 dm_write(target, DM_DMCONTROL, dmcontrol);
+
+uint32_t dmstat;
+
+int res = dm_read(target, &dmstat, DM_DMSTATUS);
+if (res != ERROR_OK)
+	return res;
+
+if (get_field(dmstat, DM_DMSTATUS_ANYHALTED) == 0) {
+	LOG_TARGET_DEBUG(target, "Hart0 not halted, according to dmstatus. DMSTATUS: %d", dmstat);
+}
+
+/* PERIPHERAL TEST CASES START */
 
 // TODO: rewrite all test cases necessary to match the 2-hart per DM access structure for B0E
 #define UART1_TEST
@@ -2181,8 +2198,66 @@ dm_write(target, DM_DMCONTROL, dmcontrol);
 	sbdata = 0;
 	dm_write(target, DM_SBDATA0, 0x41);
 	LOG_TARGET_DEBUG(target, "wrote A to console"); // since uart1 is the console, we wrote it there
+	
+	end_sim(target);
+
 	while(1);
 	
+#endif
+
+#ifdef UART0_TEST
+	// pretty sure this can just mirror UART1_TEST (?)
+	// only difference is base address is different
+
+	uint32_t temp2;
+
+	SBACCESS_8_READADDR; // sbaccess_reg = 0x100000ULL | (0 << 0x11ULL); dm_write(target, 0x38, sbaccess_reg);
+	dm_write(target, DM_SBADDRESS0, (THUNDERBIRD_NWUART0 | UART_REG_LCR));
+	sbdata = 0;
+	dm_read(target, &sbdata, DM_SBDATA0);
+	temp2 = sbdata;
+	LOG_TARGET_DEBUG(target, "uart_lcr %x", sbdata);
+	// look at dlab 
+	sbdata |= SERIAL_LCR_DLAB;
+	dm_write(target, DM_SBDATA0, sbdata); // sets DLAB bit to 1 so we can set baud rate with writes to DLL and DLM below
+	// a good side note: bigger divisor = slower baud rate (slower changes in signals per second on the peripheral)
+	dm_write(target, DM_SBADDRESS0, (THUNDERBIRD_NWUART0 | UART_REG_DLL)); // access DLL reg
+	dm_read(target, &sbdata, DM_SBDATA0); // read what is in DLL reg (lower bits of divisor latch) and log it below
+	LOG_TARGET_DEBUG(target, "uart_dll1 %x", sbdata);
+	
+	dm_write(target, DM_SBDATA0, UART_DIV ); // load up divider for uart (assume this is a design choice) actually setting baud rate now?
+	
+	dm_write(target, DM_SBADDRESS0, (THUNDERBIRD_NWUART0 | UART_REG_DLL)); // access DLL reg again
+	dm_read(target, &sbdata, DM_SBDATA0); // read and confirm this divider for uart
+	LOG_TARGET_DEBUG(target, "uart_dll2 %x", sbdata);
+
+	dm_write(target, DM_SBADDRESS0, (THUNDERBIRD_NWUART0 | UART_REG_DLM)); // access DLM reg
+	dm_read(target, &sbdata, DM_SBDATA0); // read and log whats in DLM reg already
+	LOG_TARGET_DEBUG(target, "uart_dlm %x", sbdata); 
+	dm_write(target, DM_SBADDRESS0, (THUNDERBIRD_NWUART0 | UART_REG_LCR)); // accessing line control reg again
+	dm_write(target, DM_SBDATA0, temp2 ); // reset the LCR back
+
+	// Clear out and reset fifos
+	// making sure they are completely clear before we write the char A in a sec
+	dm_write(target, DM_SBADDRESS0, (THUNDERBIRD_NWUART0 | UART_REG_FCR)); // access FCR reg (fifo control reg, sets up uart's FIFOs)
+	dm_write(target, DM_SBDATA0, (SERIAL_FCR_ENABLE | SERIAL_FCR_RCVR_RESET | SERIAL_FCR_TXMT_RESET ) );
+
+
+	dm_write(target, DM_SBADDRESS0, (THUNDERBIRD_NWUART0 | UART_REG_LSR)); // access LSR reg (line status reg, reports UART's status)
+	sbdata = 0;
+	dm_read(target, &sbdata, DM_SBDATA0);
+	LOG_TARGET_DEBUG(target, "uart_lsr %x", sbdata);
+
+	dm_write(target, DM_SBADDRESS0, (THUNDERBIRD_NWUART0 | UART_REG_THR)); // access THR reg (transmitter holding reg, where we will write a character to send)
+	sbdata = 0;
+	dm_write(target, DM_SBDATA0, 0x41);
+	LOG_TARGET_DEBUG(target, "wrote A to console"); // since uart1 is the console, we wrote it there
+
+	// write to sec_gpio[13] to stop the simulation -> run it and check
+	end_sim(target);
+	// while(1);
+	exit(1); // does this not just call while(1) though?
+
 #endif
 
 
@@ -2947,6 +3022,104 @@ halt_menu:
 
 	exit(0);
 	return ERROR_OK;
+}
+
+void end_sim(struct target *target) 
+{
+	uint32_t sbaccess_reg;
+	uint32_t sbdata = 0;
+	uint32_t temp2;
+	uint32_t sbcs_data = 0;
+
+	// a write to sec_gpio[13] will end the simulation; implementation of this is within the top level testbench of the B0E RTL
+	SBACCESS_32_READADDR;
+	// checking that the sysbus access is still good
+	dm_read(target, &sbcs_data, DM_SBCS);
+	if ((sbcs_data & (3U << 0xC)) == 0) {
+		LOG_TARGET_DEBUG(target, "SBCS: %x", sbcs_data);
+	}
+	else {
+		LOG_TARGET_DEBUG(target, "There was an sberror. SBCS: %x", sbcs_data);
+		exit(1);
+	}
+
+	dm_write(target, DM_SBADDRESS1, GPIO1_ADDR_UPPER);
+	dm_write(target, DM_SBADDRESS0, (GPIO1_ADDR_LWR | GPIO_OEN_OFFSET)); // access OEN register so we can use strobe output for further confirmation of sim end
+	// implicit read of the loaded in address that was put into the DM_SBDATA0 reg
+
+	LOG_TARGET_DEBUG(target, "Attempted to access sec_gpio[13]'s OEN. Reading SBCS to ensure sysbus access still good.");
+	// checking that the sysbus access is still good
+	dm_read(target, &sbcs_data, DM_SBCS);
+
+	// check sberror
+	if ((sbcs_data & (3U << 0xC)) != 0) {
+		LOG_TARGET_DEBUG(target, "There was an sberror. SBCS: %x", sbcs_data);
+		exit(1);
+	}
+
+	// poll sbbusy
+	int poll_attempts = 0;
+	while (((sbcs_data & (1U << 0x15)) != 0) && poll_attempts < 12) { // polling limit 12
+		LOG_TARGET_DEBUG(target, "sbbusy. Polling attempt %d. SBCS: %x. Repolling.", poll_attempts, sbcs_data);
+		sbcs_data = 0;
+		dm_read(target, &sbcs_data, DM_SBCS);
+		poll_attempts++;
+	}
+
+	if (poll_attempts == 12 && ((sbcs_data & (1U << 0x15)) != 0)) {
+		LOG_TARGET_DEBUG(target, "sb access for sec_gpio[13] OEN unsuccessful.");
+		exit(1);
+	}
+
+	LOG_TARGET_DEBUG(target, "sb access for sec_gpio[13] OEN successful after %d polling attempts on sbbusy. clearing sbbusyerror.", poll_attempts);
+	// if we reached here then sbbusy is successfully cleared, so we as the debugger should explicitly clear sbbusyerror
+	dm_write(target, DM_SBCS, (sbcs_data | (1U << 0x16)));
+
+	sbdata = 0; // make sure we are surely reading into a clean buffer
+	dm_read(target, &sbdata, DM_SBDATA0);
+	temp2 = sbdata;
+	sbdata |= (1U << 0xD); // toggle OEN for sec_gpio[13]
+	LOG_TARGET_DEBUG(target, "gpio1_oen BEFORE toggle: %x", temp2);
+	LOG_TARGET_DEBUG(target, "gpio1_oen AFTER toggle: %x", sbdata);
+	dm_write(target, DM_SBDATA0, sbdata); // do the actual write to data buffer
+
+	// now access to do GPIO_WRITE
+	dm_write(target, DM_SBADDRESS1, GPIO1_ADDR_UPPER); // unsure if this is redundant, want to be safe that upper bits aren't stale or were overwritten from smth unknown
+	dm_write(target, DM_SBADDRESS0, (GPIO1_ADDR_LWR | GPIO_WRITE_OFFSET)); // write_offset is there for code hygiene even though it is just 0x00
+	// implicit read of the loaded in GPIO_WRITE reg address is now put into DM_SBDATA0 reg
+
+	LOG_TARGET_DEBUG(target, "Attempted to access sec_gpio[13]'s GPIO_WRITE. Reading SBCS to ensure sysbus access still good.");
+	// checking that the sysbus access is still good
+	dm_read(target, &sbcs_data, DM_SBCS);
+	// check sberror
+	if ((sbcs_data & (3U << 0xC)) != 0) {
+		LOG_TARGET_DEBUG(target, "There was an sberror. SBCS: %x", sbcs_data);
+		exit(1);
+	}
+
+	// poll sbbusy
+	poll_attempts = 0;
+	while (((sbcs_data & (1U << 0x15)) != 0) && poll_attempts < 12) { // polling limit 12 
+		LOG_TARGET_DEBUG(target, "sbbusy. Polling attempt %d. SBCS: %x. Repolling.", poll_attempts, sbcs_data);
+		sbcs_data = 0;
+		dm_read(target, &sbcs_data, DM_SBCS);
+		poll_attempts++;
+	}
+
+	if (poll_attempts == 12 && ((sbcs_data & (1U << 0x15)) != 0)) {
+		LOG_TARGET_DEBUG(target, "sb access for sec_gpio[13] WRITE_GPIO unsuccessful.");
+		exit(1);
+	}
+
+	LOG_TARGET_DEBUG(target, "sb access for sec_gpio[13] GPIO_WRITE successful after %d polling attempts on sbbusy. clearing sbbusyerror.", poll_attempts);
+	// if we reached here then sbbusy is successfully cleared, so we as the debugger should explicitly clear sbbusyerror
+	dm_write(target, DM_SBCS, (sbcs_data | (1U << 0x16)));
+
+	sbdata = 0;
+	dm_read(target, &sbdata, DM_SBDATA0);
+	sbdata |= (1U << 0xD); // toggle write to sec_gpio[13]
+	dm_write(target, DM_SBDATA0, sbdata); // do the actual write to sec_gpio[13]
+	LOG_TARGET_DEBUG(target, "Wrote to sec_gpio[13]. Bit vector that got written to GPIO_WRITE: %x", sbdata);
 }
 
 void halt_dump(struct target *target, uint32_t hart_core_reg )
