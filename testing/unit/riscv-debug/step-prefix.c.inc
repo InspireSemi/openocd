@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #define ERROR_OK 0
 #define ERROR_FAIL (-1)
+#define ERROR_TARGET_NOT_HALTED (-304)
 #define TARGET_HALTED 1
 #define TARGET_RUNNING 2
 #define TARGET_UNAVAILABLE 3
@@ -32,6 +33,7 @@ static int step_wrapper(struct target *t);
 static int prep(struct target *t){(void)t;return prep_failure?ERROR_FAIL:ERROR_OK;}
 static dm013_info_t *get_dm(struct target *t){(void)t;return &dm;}
 static int riscv_reg_flush_all(struct target *t){(void)t;return flush_failure?ERROR_FAIL:ERROR_OK;}
+static void riscv_reg_cache_invalidate_all(struct target *t){(void)t;}
 static uint32_t set_dmcontrol_hartsel(uint32_t initial,int hart){return initial|((uint32_t)hart<<16);}
 static int wait_for_idle_if_needed(struct target *t){(void)t;return idle_failure?ERROR_FAIL:ERROR_OK;}
 static int dm_write(struct target *t,uint32_t a,uint32_t v){(void)t;(void)a;(void)v;writes++;return ERROR_OK;}
