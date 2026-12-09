@@ -448,6 +448,11 @@ static void reset_learned_delays(struct target *target)
 	RISCV013_INFO(info);
 	assert(info);
 	memset(&info->learned_delays, 0, sizeof(info->learned_delays));
+	// Thunderbird: start with non-zero busy delays (was dmi/ac/bus_master_*_delay = 10)
+	riscv_scan_set_delay(&info->learned_delays, RISCV_DELAY_BASE, 10);
+	riscv_scan_set_delay(&info->learned_delays, RISCV_DELAY_ABSTRACT_COMMAND, 10);
+	riscv_scan_set_delay(&info->learned_delays, RISCV_DELAY_SYSBUS_READ, 10);
+	riscv_scan_set_delay(&info->learned_delays, RISCV_DELAY_SYSBUS_WRITE, 10);
 }
 
 static void decrement_reset_delays_counter(struct target *target, size_t finished_scans)
@@ -1905,10 +1910,10 @@ static int reset_dm(struct target *target)
 	 * prohibited.
 	 */
 	uint32_t dmcontrol;
-	int result ;
 
 	// Make sure the Hart's DM is not active before we reset it. If it is, we need to reset it first.
-	result = dm_read(target, &dmcontrol, DM_DMCONTROL);
+	int result = dm_read(target, &dmcontrol, DM_DMCONTROL);
+
 	if (result != ERROR_OK)
 		return result;
 		
@@ -7534,12 +7539,18 @@ static int riscv013_step_or_resume_current_hart(struct target *target,
 	if (step) {
 		LOG_TARGET_ERROR(target,
 			"  trying to recover from a failed single-step, by requesting halt");
-		if (riscv_halt(target) == ERROR_OK)
-			LOG_TARGET_ERROR(target, "  halt completed after failed single-step");
-		else
-			LOG_TARGET_ERROR(target, "  could not halt, something is wrong with the taget");
-		// TODO: returning ERROR_OK is questionable, this code needs to be revised
-		return ERROR_OK;
+		/* The cached HALTED state predates the resume request.  Use the
+		 * fresh status above so halt_prep does not skip a running hart. */
+		if (get_field(dmstatus, DM_DMSTATUS_ALLRUNNING)) {
+			target->state = TARGET_RUNNING;
+			target->debug_reason = DBG_REASON_NOTHALTED;
+			if (riscv_halt(target) == ERROR_OK)
+				LOG_TARGET_ERROR(target, "  halt completed after failed single-step");
+			else
+				LOG_TARGET_ERROR(target, "  could not halt, something is wrong with the taget");
+		}
+		/* A recovery halt does not establish successful single-step. */
+		return ERROR_FAIL;
 	}
 
 	return ERROR_FAIL;

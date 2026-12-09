@@ -3322,13 +3322,12 @@ static int riscv_address_translate(struct target *target,
 		target_addr_t virtual, target_addr_t *physical)
 {
 	RISCV_INFO(r);
-//	unsigned int xlen = riscv_xlen(target);
 
 	LOG_TARGET_DEBUG(target, "mode=%s; ppn=0x%" TARGET_PRIxADDR "; virtual=0x%" TARGET_PRIxADDR,
 		info->name, ppn, virtual);
 
-//	removed check on virtual address vs SATP mode we are 56 bit address and this is looking for 64 bit sign extended
-	// /* verify bits xlen-1:va_bits-1 are all equal */
+
+	/* verify bits xlen-1:va_bits-1 are all equal */
 	// assert(xlen >= info->va_bits);
 	// target_addr_t mask = ((target_addr_t)1 << (xlen - (info->va_bits - 1))) - 1;
 	// target_addr_t masked_msbs = (virtual >> (info->va_bits - 1)) & mask;
@@ -3585,12 +3584,14 @@ static int riscv_virt2phys(struct target *target, target_addr_t virtual, target_
 		return ERROR_FAIL;
 	}
 
-	LOG_WARNING("After Virt Extended 0x%" TARGET_PRIxADDR " -> 0x%" TARGET_PRIxADDR, virtual, *physical);
+	int result = riscv_address_translate(target,
 
-	return riscv_address_translate(target,
 			satp_info, get_field(satp_value, RISCV_SATP_PPN(xlen)),
 			NULL, 0,
 			virtual, physical);
+	if (result == ERROR_OK)
+		LOG_WARNING("After Virt Extended 0x%" TARGET_PRIxADDR " -> 0x%" TARGET_PRIxADDR, virtual, *physical);
+	return result;
 }
 
 static int check_virt_memory_access(struct target *target, target_addr_t address,
@@ -6454,7 +6455,8 @@ static int riscv_step_rtos_hart(struct target *target)
 		LOG_TARGET_ERROR(target, "Hart isn't halted before single step!");
 		return ERROR_TARGET_NOT_HALTED;
 	}
-	r->on_step(target);
+	if (r->on_step(target) != ERROR_OK)
+		return ERROR_FAIL;
 	if (r->step_current_hart(target) != ERROR_OK)
 		return ERROR_FAIL;
 	if (target->state != TARGET_HALTED) {

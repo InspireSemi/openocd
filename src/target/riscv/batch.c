@@ -116,8 +116,9 @@ static bool riscv_batch_was_scan_busy(const struct riscv_batch *batch,
 	assert(scan_idx < batch->used_scans);
 	const struct scan_field *field = batch->fields + scan_idx;
 	assert(field->in_value);
-	const uint64_t in = buf_get_u64(field->in_value, 0, field->num_bits);
-	return get_field(in, DTM_DMI_OP) == DTM_DMI_OP_BUSY;
+	/* DMI busy depends only on the two OP bits, even for a 66-bit scan. */
+	return buf_get_u32(field->in_value, DTM_DMI_OP_OFFSET,
+			DTM_DMI_OP_LENGTH) == DTM_DMI_OP_BUSY;
 }
 
 static void add_idle_before_batch(const struct riscv_batch *batch, size_t start_idx,
