@@ -27,11 +27,11 @@ unit = out / 'alias_write_unit.c'
 unit.write_text(text)
 binary = out / 'alias_write_unit'
 argv = [args.cc, '-std=c11', '-O1', '-Wall', '-Wextra', '-Werror', '-I', str(here), str(unit), '-o', str(binary)]
-compiled = subprocess.run(argv, capture_output=True, text=True)
+compiled = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
 (out / 'compile.log').write_text(compiled.stdout + compiled.stderr)
 if compiled.returncode:
     raise SystemExit(compiled.returncode)
-trial = subprocess.run([str(binary)], capture_output=True, text=True)
+trial = subprocess.run([str(binary)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
 (out / 'trial.log').write_text(trial.stdout + trial.stderr)
 passed = trial.returncode == 0 and 'ECHO_UNIT_DONE checks=26 failures=0' in trial.stdout
 report = dict(passed=passed, exit_code=trial.returncode, stdout=trial.stdout, stderr=trial.stderr,
